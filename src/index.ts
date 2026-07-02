@@ -5,6 +5,7 @@ import jwt from '@fastify/jwt'
 import { env } from './config/env'
 import healthRoutes from './api/routes/health'
 import { disconnectDatabase } from './config/database'
+import { connectProducer, disconnectProducer } from './kafka/producer'
 
 
 
@@ -36,6 +37,7 @@ const start = async () => {
 
     
     await server.register(healthRoutes)
+    await connectProducer()  // Connect Kafka producer
 
     // ── Start listening
     const port = Number(env.PORT) 
@@ -51,6 +53,7 @@ const start = async () => {
 const shutdown = async () => {
   server.log.info('Shutting down gracefully...')
   await disconnectDatabase()
+  await disconnectProducer()
   await server.close()
   process.exit(0)
 }

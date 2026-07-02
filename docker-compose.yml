@@ -61,7 +61,10 @@ services:
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: true
     healthcheck:
@@ -69,7 +72,6 @@ services:
       interval: 30s
       timeout: 10s
       retries: 5
-
   # ── Kafka UI ──────────────────────────────────
   # Visual dashboard to inspect Kafka topics
   # Visit http://localhost:8080 to see messages
@@ -82,8 +84,7 @@ services:
       - "8080:8080"
     environment:
       KAFKA_CLUSTERS_0_NAME: local
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
-
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
 # ── Volumes ───────────────────────────────────
 # Named volumes persist data between restarts
 # Without this, all data is lost when container stops
