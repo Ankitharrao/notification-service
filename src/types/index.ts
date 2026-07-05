@@ -8,26 +8,26 @@
 
 // Channel — which delivery method to use
 export enum Channel {
-  EMAIL = 'email',
-  SMS = 'sms',
-  PUSH = 'push',
-  INAPP = 'inapp'
+  EMAIL = 'EMAIL',
+  SMS = 'SMS',
+  PUSH = 'PUSH',
+  INAPP = 'INAPP'
 }
 
 // Priority — how urgently to deliver
 export enum Priority {
-  HIGH = 'high',
-  NORMAL = 'normal',
-  LOW = 'low'
+  HIGH = 'HIGH',
+  NORMAL = 'NORMAL',
+  LOW = 'LOW'
 }
 
 // NotificationStatus — lifecycle of a notification
 export enum NotificationStatus {
-  PENDING = 'pending',       // received, not yet queued
-  QUEUED = 'queued',         // published to Kafka
-  SENT = 'sent',             // delivered to provider
-  FAILED = 'failed',         // max retries exceeded
-  CANCELLED = 'cancelled'    // cancelled before delivery
+  PENDING = 'PENDING',       // received, not yet queued
+  QUEUED = 'QUEUED',         // published to Kafka
+  SENT = 'SENT',             // delivered to provider
+  FAILED = 'FAILED',         // max retries exceeded
+  CANCELLED = 'CANCELLED'    // cancelled before delivery
 }
 
 // DeliveryStatus — result of a single delivery attempt

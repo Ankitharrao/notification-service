@@ -6,6 +6,7 @@ import { env } from './config/env'
 import healthRoutes from './api/routes/health'
 import { disconnectDatabase } from './config/database'
 import { connectProducer, disconnectProducer } from './kafka/producer'
+import notifyRoutes from './api/routes/notify'
 
 
 
@@ -37,6 +38,7 @@ const start = async () => {
 
     
     await server.register(healthRoutes)
+    await server.register(notifyRoutes)
     await connectProducer()  // Connect Kafka producer
 
     // ── Start listening
