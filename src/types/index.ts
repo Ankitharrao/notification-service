@@ -32,10 +32,10 @@ export enum NotificationStatus {
 
 // DeliveryStatus — result of a single delivery attempt
 export enum DeliveryStatus {
-  SUCCESS = 'success',
-  FAILED = 'failed',
-  BOUNCED = 'bounced',       // email bounced
-  RATE_LIMITED = 'rate_limited'
+  SUCCESS = 'SUCCESS',
+  FAILED = 'FAILED',
+  BOUNCED = 'BOUNCED',       // email bounced
+  RATE_LIMITED = 'RATE_LIMITED'
 }
 
 // Core Interfaces

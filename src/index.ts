@@ -7,6 +7,8 @@ import healthRoutes from './api/routes/health'
 import { disconnectDatabase } from './config/database'
 import { connectProducer, disconnectProducer } from './kafka/producer'
 import notifyRoutes from './api/routes/notify'
+import { connectRedis, disconnectRedis} from './config/redis'
+import { startEmailWorker, stopEmailWorker } from './workers/email.worker'
 
 
 
@@ -40,6 +42,8 @@ const start = async () => {
     await server.register(healthRoutes)
     await server.register(notifyRoutes)
     await connectProducer()  // Connect Kafka producer
+    await connectRedis()     // Connect Redis     
+    await startEmailWorker()  // Start email worker
 
     // ── Start listening
     const port = Number(env.PORT) 
@@ -56,6 +60,8 @@ const shutdown = async () => {
   server.log.info('Shutting down gracefully...')
   await disconnectDatabase()
   await disconnectProducer()
+  await disconnectRedis()
+  await stopEmailWorker()
   await server.close()
   process.exit(0)
 }

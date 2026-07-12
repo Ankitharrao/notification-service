@@ -16,6 +16,10 @@ interface EnvConfig {
   DATABASE_URL: string
   REDIS_URL: string
   KAFKA_BROKER: string
+  AWS_REGION: string
+  AWS_ACCESS_KEY_ID: string
+  AWS_SECRET_ACCESS_KEY: string
+  SES_FROM_EMAIL: string
 }
 
 const getEnvVar = (key: string, required: boolean = true): string => {
@@ -43,4 +47,8 @@ export const env: EnvConfig = {
   DATABASE_URL: getEnvVar('DATABASE_URL'),
   REDIS_URL: getEnvVar('REDIS_URL'),
   KAFKA_BROKER: getEnvVar('KAFKA_BROKER'),
+  AWS_REGION: getEnvVar('AWS_REGION'),
+  AWS_ACCESS_KEY_ID: getEnvVar('AWS_ACCESS_KEY_ID'),
+  AWS_SECRET_ACCESS_KEY: getEnvVar('AWS_SECRET_ACCESS_KEY'),
+  SES_FROM_EMAIL: getEnvVar('SES_FROM_EMAIL'),
 }
