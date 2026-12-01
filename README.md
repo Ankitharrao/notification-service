@@ -45,7 +45,7 @@ Each worker handles a message in five steps:
 2. **Render** the template.
 3. **Deliver** to the provider.
 4. **Log** the attempt to `delivery_logs`.
-5. **Retry or dead-letter.** On failure, retry with exponential backoff and jitter (~1s, ~2s, ~4s). After 3 failed attempts, publish to `notifications.<channel>.dlq` and mark the notification `FAILED`.
+5. **Retry or dead-letter.** On failure, retry with exponential backoff and jitter: up to 3 attempts, waiting about 1s and then about 2s between them. After the third failure, publish to `notifications.<channel>.dlq` and mark the notification `FAILED`.
 
 Design detail lives in:
 
