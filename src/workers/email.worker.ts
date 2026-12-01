@@ -6,6 +6,8 @@ import { NotificationMessage, NotificationStatus, DeliveryStatus } from '../type
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2'
 import { env } from '../config/env'
 import { renderTemplate } from '../utils/renderTemplate'
+import { sleepWithBackoff } from '../utils/backoff'
+import { createTokenBucket } from '../rate-limit/token-bucket'
 
 // ── Email Worker ──────────────────────────────
 // Consumes messages from notifications.email topic
@@ -18,39 +20,21 @@ const GROUP_ID = 'email-workers'
 const MAX_RETRIES = 3
 const DLQ_TOPIC = 'notifications.email.dlq'
 
-// Rate limit config
-// Max 5 emails per user per hour
-const RATE_LIMIT_MAX = 5
-const RATE_LIMIT_WINDOW = 3600  // 1 hour in seconds
+// Rate limit: token bucket, 5 per user per hour, burst of 5
+// Atomic in Redis via Lua; fails open if Redis is down (ADR 003, 005)
+const rateLimiter = createTokenBucket(redis, {
+  name: 'email',
+  capacity: 5,
+  refillPerSecond: 5 / 3600,
+})
 
 let consumer: Consumer | null = null
 
-// ── Rate limiter ──────────────────────────────
-// Token bucket per user using Redis
-// Returns true if allowed, false if rate limited
-
-async function checkRateLimit(userId: string): Promise<boolean> {
-  const key = `rate_limit:email:${userId}`
-
-  // Atomic increment — thread safe across multiple workers
-  const current = await redis.incr(key)
-
-  if (current === 1) {
-    // First request in window — set expiry
-    await redis.expire(key, RATE_LIMIT_WINDOW)
-  }
-
-  return current <= RATE_LIMIT_MAX
-}
-
 // ── Email delivery ────────────────────────────
-// Simulated for now — replace with AWS SES later
-// Returns true on success, throws on failure
+// Real delivery via AWS SES v2.
+// Resolves on success, throws on failure (caller retries).
 
 async function deliverEmail(message: NotificationMessage): Promise<void> {
-  // TODO: replace with real SES call
-  // const ses = new SESClient({ region: env.AWS_REGION })
-  // await ses.send(new SendEmailCommand({...}))
   const user = await prisma.user.findUnique({
     where: { id: message.userId },
   })
@@ -103,39 +87,6 @@ async function deliverEmail(message: NotificationMessage): Promise<void> {
   console.log(`   Delivering email to user ${message.userId}`)
   console.log(`   Template: ${message.templateId}`)
   console.log(`   Payload: ${JSON.stringify(message.payload)}`)
-
-  // const ses = new SESClient({ region: env.AWS_REGION })
-  // await ses.send(new SendEmailCommand({
-  //   Source: 'noreply@yourapp.com',
-  //   Destination: { ToAddresses: [userEmail] },
-  //   Message: {
-  //     Subject: { Data: renderedSubject },
-  //     Body: { Text: { Data: renderedBody } }
-  //   }
-  // }))
-
-  // Simulate occasional failure for testing retry logic
-  // Remove this in production
-  // if (Math.random() < 0.1) {
-  //   throw new Error('Simulated delivery failure')
-  // }
-}
-
-// ── Exponential backoff ───────────────────────
-// Waits before retry — doubles each attempt
-// Jitter prevents thundering herd
-
-async function sleep(attempt: number): Promise<void> {
-  // Base delay: 1s, 2s, 4s for attempts 1, 2, 3
-  const base = Math.pow(2, attempt - 1) * 1000
-
-  // Add ±20% jitter to spread retries out
-  const jitter = base * 0.2 * (Math.random() * 2 - 1)
-
-  const delay = Math.floor(base + jitter)
-  console.log(`Retrying in ${delay}ms (attempt ${attempt})`)
-
-  await new Promise(resolve => setTimeout(resolve, delay))
 }
 
 // ── Message handler ───────────────────────────
@@ -153,9 +104,9 @@ async function handleMessage(payload: EachMessagePayload): Promise<void> {
   console.log(`Processing notification ${notification.notificationId}`)
 
   // ── Step 1: Check rate limit ──────────────
-  const allowed = await checkRateLimit(notification.userId)
+  const limit = await rateLimiter.consume(notification.userId)
 
-  if (!allowed) {
+  if (!limit.allowed) {
     console.warn(`Rate limited: user ${notification.userId} exceeded email limit`)
 
     // Log rate limit to delivery logs
@@ -165,7 +116,7 @@ async function handleMessage(payload: EachMessagePayload): Promise<void> {
         attempt: notification.attempt,
         status: DeliveryStatus.RATE_LIMITED,
         provider: 'ses',
-        errorMessage: 'Rate limit exceeded',
+        errorMessage: `Rate limit exceeded (retry after ${Math.ceil(limit.retryAfterMs / 1000)}s)`,
       }
     })
 
@@ -225,7 +176,7 @@ async function handleMessage(payload: EachMessagePayload): Promise<void> {
 
       // Wait before next retry (except last attempt)
       if (attempt < MAX_RETRIES) {
-        await sleep(attempt)
+        await sleepWithBackoff(attempt)
       }
     }
   }
