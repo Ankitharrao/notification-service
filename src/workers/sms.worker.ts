@@ -4,6 +4,8 @@ import { prisma } from '../config/database'
 import { redis } from '../config/redis'
 import { NotificationMessage, NotificationStatus, DeliveryStatus } from '../types/index'
 import { renderTemplate } from '../utils/renderTemplate'
+import { sleepWithBackoff } from '../utils/backoff'
+import { createTokenBucket } from '../rate-limit/token-bucket'
 
 // ── SMS Worker ────────────────────────────────
 // Same architecture as email.worker.ts:
@@ -17,19 +19,15 @@ const GROUP_ID = 'sms-workers'
 const MAX_RETRIES = 3
 const DLQ_TOPIC = 'notifications.sms.dlq'
 
-const RATE_LIMIT_MAX = 5
-const RATE_LIMIT_WINDOW = 3600
+// Rate limit: token bucket, 5 per user per hour, burst of 5
+// Atomic in Redis via Lua; fails open if Redis is down (ADR 003, 005)
+const rateLimiter = createTokenBucket(redis, {
+  name: 'sms',
+  capacity: 5,
+  refillPerSecond: 5 / 3600,
+})
 
 let consumer: Consumer | null = null
-
-async function checkRateLimit(userId: string): Promise<boolean> {
-  const key = `rate_limit:sms:${userId}`
-  const current = await redis.incr(key)
-  if (current === 1) {
-    await redis.expire(key, RATE_LIMIT_WINDOW)
-  }
-  return current <= RATE_LIMIT_MAX
-}
 
 // ── SMS delivery (STUBBED) ────────────────────
 // Real version would call Twilio here, e.g.:
@@ -50,14 +48,6 @@ async function deliverSMS(message: NotificationMessage): Promise<void> {
   console.log(`   [SIMULATED] SMS to ${user.phone}: "${renderedBody}"`)
 }
 
-async function sleep(attempt: number): Promise<void> {
-  const base = Math.pow(2, attempt - 1) * 1000
-  const jitter = base * 0.2 * (Math.random() * 2 - 1)
-  const delay = Math.floor(base + jitter)
-  console.log(`Retrying in ${delay}ms (attempt ${attempt})`)
-  await new Promise((resolve) => setTimeout(resolve, delay))
-}
-
 async function handleMessage(payload: EachMessagePayload): Promise<void> {
   const { message, heartbeat } = payload
   const raw = message.value?.toString()
@@ -66,8 +56,9 @@ async function handleMessage(payload: EachMessagePayload): Promise<void> {
   const notification: NotificationMessage = JSON.parse(raw)
   console.log(`Processing SMS notification ${notification.notificationId}`)
 
-  const allowed = await checkRateLimit(notification.userId)
-  if (!allowed) {
+  const limit = await rateLimiter.consume(notification.userId)
+
+  if (!limit.allowed) {
     console.warn(`Rate limited: user ${notification.userId} exceeded SMS limit`)
     await prisma.deliveryLog.create({
       data: {
@@ -75,7 +66,7 @@ async function handleMessage(payload: EachMessagePayload): Promise<void> {
         attempt: notification.attempt,
         status: DeliveryStatus.RATE_LIMITED,
         provider: 'twilio',
-        errorMessage: 'Rate limit exceeded',
+        errorMessage: `Rate limit exceeded (retry after ${Math.ceil(limit.retryAfterMs / 1000)}s)`,
       },
     })
     await prisma.notification.update({
@@ -123,7 +114,7 @@ async function handleMessage(payload: EachMessagePayload): Promise<void> {
       })
 
       if (attempt < MAX_RETRIES) {
-        await sleep(attempt)
+        await sleepWithBackoff(attempt)
       }
     }
   }
